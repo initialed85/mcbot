@@ -1835,8 +1835,11 @@ def self_state(store: Optional["Store"]) -> str:
 # Line 1 of every prompt, keyed by what opened the turn. `[pi-chat:` is how the harness marks a Chat-originated
 # human turn; `(queued message` and `(auto-resume)` are how it names its own nudges. Using its names is deliberate:
 # a marker the classifier does not know reads as "no marker", and "no marker" is its answer for "a person is here".
-# `game` keeps the human marker even though the in-game surface cannot prove who typed - the ask still came from a
-# person holding a pickaxe, and "anonymous" is a policy question for the gate's owner, not a fact this file can assert.
+# The surface suffix is provenance, not trust: pi-ed's classifier tests `firstLine.includes("[pi-chat:")`
+# (pi-ed/lib/cache-warm.ts:363), so `[pi-chat:game]` and `[pi-chat:discord]` are the same answer to it and no
+# surface list exists to keep current. Authority is decided here instead, and for the in-game surface it is not a
+# judgement call at all: `_run` forces `readonly` for any `GameChannel`, so no in-game ask can carry an approval
+# whatever the marker claims.
 PROVENANCE = {
     "ask": "[pi-chat:discord]",
     "game": "[pi-chat:game]",
