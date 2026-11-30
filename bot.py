@@ -1318,8 +1318,8 @@ class McBot(discord.Client):
                    readonly: bool = False, origin: str = "ask") -> None:
         """One ask, from whichever window opened it.
 
-        `origin` says who delivered it (a live sender, mcbot's own queue, a post-restart re-run). Which
-        *window* it came from is derived from the channel below, never passed - see `provenance`.
+        `origin` says who delivered it (a live sender, mcbot's own queue, a post-restart re-run) and which
+        *window* it came from is measured from the channel below. See `provenance` for which of the two wins.
         """
         assert self.pi is not None
         key = getattr(channel, "id", 0)
@@ -1852,13 +1852,20 @@ UNKNOWN_ORIGIN = "queued"
 
 
 def provenance(*, game: bool, origin: str) -> str:
-    """Line 1 for one turn: what opened it, derived from the channel first and the call site second.
+    """Line 1 for one turn: what opened it.
 
-    The window is derived rather than passed because the first version of this was wrong exactly there. The
-    in-game call sites left `origin` at its default, so an in-game `!mcbot` ask was stamped
-    `[pi-chat:discord]` - a line 1 asserting a channel that is not the channel, which is the thing line 1
-    exists to prevent, and it took a reader outside this repository to catch it. `game` is already measured in
-    `_run` from `channel.ingame`, so the surface cannot be mislabelled by a call site that forgets an argument.
+    **Delivery outranks window, and that order is load-bearing.** pi-ed's classifier checks `[pi-chat:` before
+    its machine annotations (`pi-ed/lib/cache-warm.ts:362` vs the `^\(queued message` / `^\(auto-resume` anchors
+    at `:380-381`), so a `[pi-chat:` token anywhere on line 1 wins whatever else the line says. A *replayed*
+    in-game ask therefore has to be stamped as a replay, not as a game ask: `game + queued` is machine-delivered.
+    Swapping the two branches below would turn every in-game replay into "a person just arrived" and spend real
+    money on it, so the combination is asserted in test-bot-policy 1c, not just relied on.
+
+    The window is derived from the channel rather than passed because the first version of this was wrong exactly
+    there: the in-game call sites left `origin` at its default, so an in-game `!mcbot` ask was stamped
+    `[pi-chat:discord]` - line 1 asserting a channel that is not the channel, which is the thing line 1 exists
+    to prevent, and it took a reader outside this repository to catch it. `game` is already measured in `_run`
+    from `channel.ingame`, so the surface cannot be mislabelled by a call site that forgets an argument.
 
     A name that is not in `PROVENANCE` is logged and stamped as a machine, not silently treated as a person.
     """

@@ -324,6 +324,19 @@ def main() -> int:
           catalyst(bot.build_prompt(0, "status", "", origin="resume")), "unknown")
     check("an origin name mcbot does not know falls back to machine, not to a person on Discord",
           catalyst(bot.build_prompt(0, "status", "", origin="webhook")), "unknown")
+    # The combination a reorder would break. pi-ed's classifier tests `[pi-chat:` first (`:362`) and anchors its
+    # machine annotations at the start of the body (`:380-381`), so a chat token on line 1 outranks anything else
+    # on that line: if the window derivation ever beat the delivery fact, every replayed in-game ask would read as
+    # a person arriving.
+    check("delivery outranks window: a replayed in-game ask is a replay",
+          bot.provenance(game=True, origin="queued"), bot.PROVENANCE["queued"])
+    check("and a resumed in-game ask is a resume, not a person in a game",
+          bot.provenance(game=True, origin="resume"), bot.PROVENANCE["resume"])
+    check("no machine token carries the human marker inside it",
+          any("[pi-chat:" in token for name, token in bot.PROVENANCE.items() if name in ("queued", "resume")),
+          False)
+    check("which is why the order matters: a line carrying both reads as the harness's chat answer",
+          catalyst(bot.PROVENANCE["game"] + " " + bot.PROVENANCE["queued"]), "chat")
     check("the self-state block is no longer what the classifier reads",
           "your own condition" in bot.build_prompt(0, "status", "").lstrip().split("\n", 1)[0], False)
 
