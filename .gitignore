@@ -4,6 +4,12 @@ __pycache__/
 .env
 ___secret/
 
+# Runtime state the Pi harness writes next to the checkout it was started in: auto-resume settings, the
+# idle-compaction and routing logs, and schedule leases. It describes a running session, not the program, and
+# the routing log carries session and request ids. pi-ed's own extension already gitignores inside .pi/schedule/;
+# this covers the rest so it is never committed by accident.
+.pi/
+
 # The owner's private name list. Its whole purpose is to stay out of the repository: a public repo that
 # spells out one person's hostnames, cluster names and family names as a blocklist is publishing the leak.
 hygiene.private.txt
