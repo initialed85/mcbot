@@ -1315,7 +1315,7 @@ class McBot(discord.Client):
     async def _run(self, channel: discord.abc.Messageable, text: str, note: str, user_id: int,
                    approved: bool = False, msg: Optional[discord.Message] = None,
                    context: Optional[list[str]] = None, images: Optional[list[str]] = None,
-                   readonly: bool = False) -> None:
+                   readonly: bool = False, origin: str = "ask") -> None:
         assert self.pi is not None
         key = getattr(channel, "id", 0)
         game = bool(getattr(channel, "ingame", False))
@@ -1347,7 +1347,7 @@ class McBot(discord.Client):
             state.counts["asks"] += 1
             reply = await self.pi.ask(
                 build_prompt(key, text, note, approved=approved, context=context, images=images,
-                             store=self.store, readonly=readonly),
+                             store=self.store, readonly=readonly, origin=origin),
                 timeout=Config.idle_timeout
             )
             await self.post(channel, reply, user_id)
@@ -1394,7 +1394,8 @@ class McBot(discord.Client):
         nxt = self.store.queue_take(channel_id)
         if nxt is None:
             return
-        await self._run(channel, nxt["text"], nxt["note"], nxt["user_id"], approved=bool(nxt["approved"]))
+        await self._run(channel, nxt["text"], nxt["note"], nxt["user_id"], approved=bool(nxt["approved"]),
+                        origin="queued")
 
     async def _resume(self) -> None:
         """Pick up where a deploy cut us off.
@@ -1422,7 +1423,7 @@ class McBot(discord.Client):
                          channel=row["channel_id"], text=row["text"])
                 await safe_send(channel, self._unique(
                     row["channel_id"], "a restart cut me off in the middle of that one - carrying on with it"))
-                await self._run(channel, row["text"], "", 0)
+                await self._run(channel, row["text"], "", 0, origin="resume")
             else:
                 pend = Pending(kind="change", detail=row["text"][:180], question=row["text"],
                                author_id=0, channel_id=row["channel_id"])
@@ -1825,18 +1826,40 @@ def self_state(store: Optional["Store"]) -> str:
             "a file you have not read." + "]")
 
 
+# Line 1 of every prompt, keyed by what opened the turn. `[pi-chat:` is how the harness marks a Chat-originated
+# human turn; `(queued message` and `(auto-resume)` are how it names its own nudges. Using its names is deliberate:
+# a marker the classifier does not know reads as "no marker", and "no marker" is its answer for "a person is here".
+# `game` keeps the human marker even though the in-game surface cannot prove who typed - the ask still came from a
+# person holding a pickaxe, and "anonymous" is a policy question for the gate's owner, not a fact this file can assert.
+PROVENANCE = {
+    "ask": "[pi-chat:discord]",
+    "game": "[pi-chat:game]",
+    "queued": "(queued message held by mcbot while that channel was busy)",
+    "resume": "(auto-resume) mcbot re-ran a read-only ask a deploy cut off",
+}
+
+
 def build_prompt(channel_id: int, text: str, note: str, approved: bool = False,
                  context: Optional[list[str]] = None, images: Optional[list[str]] = None,
-                 store: Optional["Store"] = None, readonly: bool = False) -> str:
+                 store: Optional["Store"] = None, readonly: bool = False,
+                 origin: str = "ask") -> str:
     """Compose the turn for Pi.
 
     `approved` is stated in the prompt rather than enforced by it. The enforcement is `_may_ask` and the
     wrapper; this line exists because a read-only turn still runs a session with write tools attached,
     and the model should know which kind of turn it is being asked for. Default is False so a call site
     that forgets the argument gets the restrictive prompt.
+
+    `origin` becomes the prompt's **first line**, because the harness classifies a turn by its leading
+    marker and this function puts `self_state` in front of everything. Left unmarked, every mcbot turn -
+    a person's Discord ask included - fell through to the harness default of "a human is at a terminal",
+    which is true for a person and false for the queued and resumed asks this file also runs. Measured
+    2026-11-30 against pi-ed's catalyst classifier (`lib/cache-warm.ts:358-384`): the classifier reads
+    `firstLine` only, so provenance has to be line 1 or it does not exist. Names chosen from the
+    vocabulary that classifier already knows, not invented here.
     """
     hist = context if context is not None else list(state.history[channel_id])[-Config.history_len:]
-    lines = [self_state(store), ""]
+    lines = [PROVENANCE.get(origin, PROVENANCE["ask"]), self_state(store), ""]
     lines += ["Recent messages from this channel:"]
     lines += [f"- {h}" for h in hist] if hist else ["(none)"]
     lines.append("")

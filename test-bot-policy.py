@@ -22,6 +22,7 @@ import inspect
 import json
 import logging
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -285,6 +286,40 @@ def main() -> int:
           "NOT on the approver allowlist" in bot.build_prompt(0, "bump paper", "", approved=True), False)
     check("approved defaults to the restrictive prompt",
           "NOT on the approver allowlist" in bot.build_prompt(0, "status", ""), True)
+
+    # --- 1c. line 1 says who opened the turn ---------------------------------------
+    # The harness classifies a turn by markers on its first line and treats "no marker" as "a person is at a
+    # terminal". build_prompt used to open with self_state, so every mcbot turn - a child's ask and a queued
+    # replay alike - was reported as a human arrival. These are assertions about OUR output, checked against the
+    # marker shapes the harness names in pi-ed/lib/cache-warm.ts (classifyCatalystText, :358-384). The regexes are
+    # copied as a fixture, not read from that repository: a suite that imported a neighbour's source would fail on
+    # a runner that does not have it, which is the mistake AGENTS.md already records.
+    CLASSIFY = [
+        ("chat", re.compile(r"\[pi-chat:")),
+        ("peer", re.compile(r"^\[Team (inbox|message)")),
+        ("unknown", re.compile(r"^\(queued message\b", re.I)),
+        ("unknown", re.compile(r"^\((auto-resume|scheduled|dream)\b", re.I)),
+    ]
+
+    def catalyst(prompt: str) -> str:
+        first = prompt.lstrip().split("\n", 1)[0]
+        for kind, rx in CLASSIFY:
+            if rx.search(first):
+                return kind
+        return "terminal"
+
+    check("a Discord ask is marked as a person, not left to the default",
+          catalyst(bot.build_prompt(0, "what is the ip?", "")), "chat")
+    check("an in-game ask carries the same human marker",
+          catalyst(bot.build_prompt(0, "!mcbot who is online", "", readonly=True, origin="game")), "chat")
+    check("a queued replay is not dressed up as someone arriving",
+          catalyst(bot.build_prompt(0, "status", "", origin="queued")), "unknown")
+    check("a restart resume is not dressed up either",
+          catalyst(bot.build_prompt(0, "status", "", origin="resume")), "unknown")
+    check("the self-state block is no longer what the classifier reads",
+          "your own condition" in bot.build_prompt(0, "status", "").lstrip().split("\n", 1)[0], False)
+    check("unknown origins fall back to the human marker rather than to nothing",
+          catalyst(bot.build_prompt(0, "status", "", origin="nonsense")), "chat")
 
     # --- 2. configured: exactly the listed ids ------------------------------------
     os.environ["MCBOT_APPROVER_IDS"] = "1001,1002"
