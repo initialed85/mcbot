@@ -1316,6 +1316,11 @@ class McBot(discord.Client):
                    approved: bool = False, msg: Optional[discord.Message] = None,
                    context: Optional[list[str]] = None, images: Optional[list[str]] = None,
                    readonly: bool = False, origin: str = "ask") -> None:
+        """One ask, from whichever window opened it.
+
+        `origin` says who delivered it (a live sender, mcbot's own queue, a post-restart re-run). Which
+        *window* it came from is derived from the channel below, never passed - see `provenance`.
+        """
         assert self.pi is not None
         key = getattr(channel, "id", 0)
         game = bool(getattr(channel, "ingame", False))
@@ -1347,7 +1352,8 @@ class McBot(discord.Client):
             state.counts["asks"] += 1
             reply = await self.pi.ask(
                 build_prompt(key, text, note, approved=approved, context=context, images=images,
-                             store=self.store, readonly=readonly, origin=origin),
+                             store=self.store, readonly=readonly,
+                             origin=provenance(game=game, origin=origin)),
                 timeout=Config.idle_timeout
             )
             await self.post(channel, reply, user_id)
@@ -1837,6 +1843,30 @@ PROVENANCE = {
     "queued": "(queued message held by mcbot while that channel was busy)",
     "resume": "(auto-resume) mcbot re-ran a read-only ask a deploy cut off",
 }
+# What an unattributable origin is stamped as. Deliberately a machine token, for the same reason `approved`
+# defaults to False: a turn that cannot say who opened it must not claim a person did.
+UNKNOWN_ORIGIN = "queued"
+
+
+def provenance(*, game: bool, origin: str) -> str:
+    """Line 1 for one turn: what opened it, derived from the channel first and the call site second.
+
+    The window is derived rather than passed because the first version of this was wrong exactly there. The
+    in-game call sites left `origin` at its default, so an in-game `!mcbot` ask was stamped
+    `[pi-chat:discord]` - a line 1 asserting a channel that is not the channel, which is the thing line 1
+    exists to prevent, and it took a reader outside this repository to catch it. `game` is already measured in
+    `_run` from `channel.ingame`, so the surface cannot be mislabelled by a call site that forgets an argument.
+
+    A name that is not in `PROVENANCE` is logged and stamped as a machine, not silently treated as a person.
+    """
+    if origin in PROVENANCE.values():  # already resolved upstream by `_run`
+        return origin
+    if origin in ("queued", "resume"):
+        return PROVENANCE[origin]
+    if origin not in ("ask", "game"):
+        log.warning("turn origin %r is not a name mcbot knows; stamping it as machine-delivered", origin)
+        return PROVENANCE[UNKNOWN_ORIGIN]
+    return PROVENANCE["game" if game else "ask"]
 
 
 def build_prompt(channel_id: int, text: str, note: str, approved: bool = False,
@@ -1851,15 +1881,16 @@ def build_prompt(channel_id: int, text: str, note: str, approved: bool = False,
     that forgets the argument gets the restrictive prompt.
 
     `origin` becomes the prompt's **first line**, because the harness classifies a turn by its leading
-    marker and this function puts `self_state` in front of everything. Left unmarked, every mcbot turn -
-    a person's Discord ask included - fell through to the harness default of "a human is at a terminal",
+    marker and this function puts `self_state` in front of everything. It is normally the resolved token from
+    `provenance`; a bare name is resolved the same way. Left unmarked, every mcbot turn - a person's Discord
+    ask included - fell through to the harness default of "a human is at a terminal",
     which is true for a person and false for the queued and resumed asks this file also runs. Measured
     2026-11-30 against pi-ed's catalyst classifier (`lib/cache-warm.ts:358-384`): the classifier reads
     `firstLine` only, so provenance has to be line 1 or it does not exist. Names chosen from the
     vocabulary that classifier already knows, not invented here.
     """
     hist = context if context is not None else list(state.history[channel_id])[-Config.history_len:]
-    lines = [PROVENANCE.get(origin, PROVENANCE["ask"]), self_state(store), ""]
+    lines = [provenance(game=False, origin=origin), self_state(store), ""]
     lines += ["Recent messages from this channel:"]
     lines += [f"- {h}" for h in hist] if hist else ["(none)"]
     lines.append("")

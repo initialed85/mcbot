@@ -310,16 +310,22 @@ def main() -> int:
 
     check("a Discord ask is marked as a person, not left to the default",
           catalyst(bot.build_prompt(0, "what is the ip?", "")), "chat")
-    check("an in-game ask carries the same human marker",
-          catalyst(bot.build_prompt(0, "!mcbot who is online", "", readonly=True, origin="game")), "chat")
+    check("an in-game ask is stamped as in-game, derived from the channel",
+          bot.provenance(game=True, origin="ask"), bot.PROVENANCE["game"])
+    check("and the in-game channel really is the thing that decides it",
+          bool(getattr(bot.GameChannel, "ingame", False)), True)
+    check("the run path derives the window instead of trusting its caller",
+          "provenance(game=game, origin=origin)" in inspect.getsource(bot.McBot._run), True)
+    check("the in-game drain does not claim a Discord channel",
+          'origin="discord"' in inspect.getsource(bot.McBot._drain_game), False)
     check("a queued replay is not dressed up as someone arriving",
           catalyst(bot.build_prompt(0, "status", "", origin="queued")), "unknown")
     check("a restart resume is not dressed up either",
           catalyst(bot.build_prompt(0, "status", "", origin="resume")), "unknown")
+    check("an origin name mcbot does not know falls back to machine, not to a person on Discord",
+          catalyst(bot.build_prompt(0, "status", "", origin="webhook")), "unknown")
     check("the self-state block is no longer what the classifier reads",
           "your own condition" in bot.build_prompt(0, "status", "").lstrip().split("\n", 1)[0], False)
-    check("unknown origins fall back to the human marker rather than to nothing",
-          catalyst(bot.build_prompt(0, "status", "", origin="nonsense")), "chat")
 
     # --- 2. configured: exactly the listed ids ------------------------------------
     os.environ["MCBOT_APPROVER_IDS"] = "1001,1002"
