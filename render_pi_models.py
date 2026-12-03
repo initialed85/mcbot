@@ -41,6 +41,11 @@ def build() -> dict:
     context_window = int(_setting("MCBOT_PI_CONTEXT_WINDOW"))
     max_tokens = int(_setting("MCBOT_PI_MAX_TOKENS"))
     reasoning = bool(_setting("MCBOT_PI_REASONING"))
+    # The endpoint is the only authority on whether it accepts the developer role. pi maps it to `system`
+    # when this is false, which is what an OpenAI-compatible endpoint of almost any shape accepts; true is
+    # for endpoints that actually take it. Measured on the live endpoint: developer role, 400 "Unknown
+    # message role", and no answer.
+    supports_developer_role = bool(_setting("MCBOT_PI_SUPPORTS_DEVELOPER_ROLE"))
 
     # `PI_MODEL` may name several ids; pi is given one of them with --model and only needs the rest to exist in
     # the catalogue so a person can switch without editing the image.
@@ -85,7 +90,7 @@ def build() -> dict:
                 # A reference, not a value: pi reads the environment variable named here when it makes the call.
                 "apiKey": f"${key_env}",
                 "compat": {
-                    "supportsDeveloperRole": True,
+                    "supportsDeveloperRole": supports_developer_role,
                     "supportsReasoningEffort": True,
                     "sendSessionAffinityHeaders": True,
                     "sessionAffinityFormat": "openai",

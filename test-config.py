@@ -757,6 +757,17 @@ def models_json_render() -> None:
     check("a-model" in ids and "a-second-model" in ids, "every model id named by configuration is available",
           str(ids))
     check("auto" in ids, "the default `auto` id stays valid", str(ids))
+    # The developer role is opt-in, not assumed: this endpoint refuses it with a 400 and pi does not raise
+    # for a turn that ends in an error, so a default of true looks like a silent bot, not a failure.
+    check(data["providers"]["mine"]["compat"]["supportsDeveloperRole"] is False,
+          "developer role is off by default")
+
+    code, out, err = render({"MCBOT_PI_BASE_URL": "http://127.0.0.1:8080/v1", "PI_PROVIDER": "mine",
+                             "PI_MODEL": "a-model", "MCBOT_PI_API_KEY_ENV": "MY_KEY",
+                             "MCBOT_PI_SUPPORTS_DEVELOPER_ROLE": "1"})
+    check(code == 0, "rendering succeeds with the developer role opted in", err[:200])
+    check(json.loads(out)["providers"]["mine"]["compat"]["supportsDeveloperRole"] is True,
+          "the opt-in is what turns the role on")
 
     code, out, err = render({})
     check(code != 0 and "MCBOT_PI_BASE_URL" in err, "with no base URL it refuses and names the variable", err[:200])

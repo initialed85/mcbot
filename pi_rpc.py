@@ -69,6 +69,11 @@ class PiReply:
     tool_calls: list = field(default_factory=list)
     aborted: bool = False
     stderr_tail: str = ""
+    # What pi's own session told us when the assistant turn failed - "Unknown message role: developer",
+    # a rate limit, a network error. pi does not raise for a turn that ends in an error, so without this
+    # the caller sees an empty reply and cannot tell "the model said nothing" from "the request was
+    # refused". Empty means the turn ended normally.
+    error: str = ""
 
 
 def summarise_tool(tc: ToolCall) -> str:
@@ -314,7 +319,12 @@ class PiRpc:
 
     def _consume(self, rec: dict, reply: PiReply, texts: dict, open_calls: dict) -> None:
         rtype = rec.get("type")
-        if rtype == "message_update":
+        if rtype in ("message_end", "turn_end"):
+            message = rec.get("message") or {}
+            if (message.get("role") == "assistant" and message.get("stopReason") == "error"
+                    and message.get("errorMessage")):
+                reply.error = str(message.get("errorMessage")).strip()[:500]
+        elif rtype == "message_update":
             ev = rec.get("assistantMessageEvent") or {}
             kind, idx = ev.get("type"), ev.get("contentIndex", 0)
             if kind == "text_delta":

@@ -74,6 +74,7 @@ names a host, a path inside somebody's repository, a Discord snowflake or a pers
 | `MCBOT_PI_CONTEXT_WINDOW` | int | `131072` | no | tokens the model will hold at once |
 | `MCBOT_PI_MAX_TOKENS` | int | `16384` | no | tokens one completion may produce |
 | `MCBOT_PI_REASONING` | bool | `1` | no | offer thinking levels (off/low/medium/high) to the model |
+| `MCBOT_PI_SUPPORTS_DEVELOPER_ROLE` | bool | `0` | no | whether the endpoint accepts the developer role; false maps it to system |
 | `MCBOT_VISION_URL` | str | — | no | chat-completions endpoint for image questions. Empty means images are refused out loud rather than sent somewhere arbitrary |
 | `MCBOT_VISION_MODEL` | str | — | MCBOT_VISION_URL is set | model id used for image questions |
 | `MCBOT_VISION_TIMEOUT` | float | `60` | no | seconds before an image question gives up |

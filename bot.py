@@ -1727,6 +1727,16 @@ class McBot(discord.Client):
     async def post(self, channel: discord.abc.Messageable, reply: PiReply, user_id: int) -> None:
         text = (reply.text or "").strip()
         if not text:
+            if reply.error:
+                # The turn ended in an error and pi does not raise for that - the empty reply is not the whole
+                # story. The full detail goes to the log and the audit; the channel gets the honest shape of
+                # it, because an endpoint that refused the request looks exactly like a silent bot.
+                log.error("pi returned no answer: %s", reply.error)
+                decision("error", f"the model's turn failed: {reply.error[:120]}",
+                         channel=getattr(channel, "id", None), author=user_id, text=reply.error[:120])
+                await safe_send(channel, "I didn't get an answer out of that - the endpoint refused the "
+                                          "request. ask it another way, or check the logs if it keeps happening.")
+                return
             await safe_send(channel, "I didn't get an answer out of that. ask it another way?")
             return
         m = CONFIRM_RE.search(text)
@@ -1852,7 +1862,7 @@ UNKNOWN_ORIGIN = "queued"
 
 
 def provenance(*, game: bool, origin: str) -> str:
-    """Line 1 for one turn: what opened it.
+    r"""Line 1 for one turn: what opened it.
 
     **Delivery outranks window, and that order is load-bearing.** pi-ed's classifier checks `[pi-chat:` before
     its machine annotations (`pi-ed/lib/cache-warm.ts:362` vs the `^\(queued message` / `^\(auto-resume` anchors

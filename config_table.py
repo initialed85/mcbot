@@ -165,6 +165,13 @@ TABLE: list[Entry] = [
     Entry("MCBOT_PI_MAX_TOKENS", "int", "inference", "tokens one completion may produce", default="16384"),
     Entry("MCBOT_PI_REASONING", "bool", "inference", "offer thinking levels (off/low/medium/high) to the model",
           default="1"),
+    # Whether the endpoint accepts the developer message role. pi maps it to `system` when this is false,
+    # which is what a plain OpenAI-compatible endpoint wants; when it is true pi sends `developer`, which
+    # this deployment's endpoint rejects with a 400. Measured, not assumed: the live endpoint said
+    # "Unknown message role: developer" and answered nothing, which is what an empty reply looked like.
+    Entry("MCBOT_PI_SUPPORTS_DEVELOPER_ROLE", "bool", "inference",
+          "whether the endpoint accepts the developer role; false maps it to system",
+          default="0"),
     Entry("MCBOT_VISION_URL", "str", "inference",
           "chat-completions endpoint for image questions. Empty means images are refused out loud rather than sent somewhere arbitrary",
           default="", host_specific=True),

@@ -1368,6 +1368,31 @@ def main() -> int:
     conn8.close()
     check("so nothing is left pretending to be pending", mb8.store.confirm_active(), [])
     bot.state.pending.pop(ch8.id, None)
+
+    # -- 17b. an endpoint that refuses the request must not look like a silent bot
+    # pi does not raise when the model's turn ends in an error - it ends with stopReason "error" and an
+    # errorMessage. Without surfacing that, every ask produced an empty reply and the bot said only "ask it
+    # another way?" - which is what the live bot did when the endpoint refused the developer role.
+    ch9 = ConfChannel()
+    mb9, ran9 = conf_bot(ch9)
+    r9 = bot.PiReply()
+    r9.error = '400: {"message":"Unknown message role: developer"}'
+    asyncio.run(mb9.post(ch9, r9, 11))
+    check("an errored turn posts an answer instead of staying silent", len(ch9.msgs), 1)
+    check("and it says the endpoint refused rather than inventing a failure",
+          "endpoint refused" in ch9.msgs[0].content, True)
+    check("and it does not echo the upstream body to a kids' channel",
+          "developer" not in ch9.msgs[0].content, True)
+    check("the full detail is in the log and the audit instead",
+          any("Unknown message role" in line for line in
+              open(os.path.join(bot.Config.audit_dir, "decisions.jsonl"), encoding="utf-8").read().splitlines()), True)
+
+    ch10 = ConfChannel()
+    mb10, ran10 = conf_bot(ch10)
+    r10 = bot.PiReply()
+    asyncio.run(mb10.post(ch10, r10, 11))
+    check("an empty reply with no error keeps the plain fallback",
+          len(ch10.msgs) == 1 and "ask it another way?" in ch10.msgs[0].content, True)
     reset_config()
 
     # -- 18. it may not invent its own internals, and it is not on a clock
