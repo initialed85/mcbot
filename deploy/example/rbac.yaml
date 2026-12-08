@@ -17,6 +17,24 @@
 #                                         the cluster at all, whatever a wrapper gets wrong.
 #   pods/exec                             the log tail. See docs/security.md: if you would rather not allow a
 #                                         command inside the server pod, drop this and read logs via the API.
+#
+# Metrics is deliberately absent from the rules below, and that absence has a cost worth writing down: without
+# metrics.k8s.io the bot cannot run `kubectl top`, so it can read its server's log and exec into the pod but is
+# blind to how much CPU and memory that pod is actually using. Asked in Discord, it can only say "I don't know".
+# That is a real gap in what a self-diagnosing bot can do, and it is silent — the program looks healthy and the
+# wrapper permits the read, so nothing refuses until the bot tries and the API server answers Forbidden.
+#
+# To grant it, add these two lines to the Role below — the existing RoleBinding already binds that Role to the
+# ServiceAccount, so no second binding is needed. get/list is the whole of the metrics API:
+#
+#   - apiGroups: ["metrics.k8s.io"]
+#     resources: ["pods"]
+#     verbs: ["get", "list"]
+#
+# Node-level figures (`kubectl top node`, i.e. nodes.metrics.k8s.io) are a separate decision and cannot live in a
+# Role at all: that resource is cluster-scoped, so it needs a ClusterRole plus a ClusterRoleBinding, which hands
+# the bot visibility of every node in the cluster rather than of its own server. Do not add it casually to get
+# one number about one machine.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -38,6 +56,8 @@ rules:
   - apiGroups: ["apps"]
     resources: ["statefulsets"]
     verbs: ["get", "list"]
+  # metrics.k8s.io is intentionally not granted here — see the note at the top of this file for what `kubectl top`
+  # means and why the omission is a decision rather than an oversight.
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
