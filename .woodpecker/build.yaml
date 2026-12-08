@@ -29,6 +29,7 @@ steps:
       - python3 test-bot-policy.py
       - python3 test-rcon.py
       - python3 test-gate.py
+      - python3 test-search.py
 
   - name: build-and-push
     image: docker.io/library/docker:cli

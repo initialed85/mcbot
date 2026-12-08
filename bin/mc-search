@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Look something up on the public web, through the one instance this deployment configures.
+
+This is the tool mcbot's Pi agent uses to answer questions the server's own files cannot - plugin and mod
+pages, versions, documentation, anything about the wider world. It exists so the rules live here rather than in
+the persona:
+
+  - there is exactly one destination, named by `MCBOT_SEARXNG_URL` at deploy time. Nothing here discovers
+    endpoints at runtime, follows a query anywhere else, or carries credentials. A deployment that does not
+    set the variable has no web search at all, and this wrapper says so instead of guessing.
+  - the query is capped in length, the result count and snippet length are capped, and the response body is
+    read under a size limit before it is parsed. A tool that hands the model whatever the internet sends,
+    however much of it, is a tool that fills a context window with one question.
+  - a failed lookup is a failure with a reason: the exit code and stderr name what happened (endpoint down,
+    HTTP 503, timed out after 15s, not JSON - is format=json enabled?), so the agent can report it honestly
+    instead of inventing an answer.
+
+Why a PATH wrapper and not pi's MCP integration: measured, not assumed. The pi build this image ships (1.5.2)
+connects `mcp.json` servers but surfaces them as *codemode* servers - "invoked from within bash via codemode
+scripts, not directly callable" - and under the `--no-extensions` flag mcbot always runs with, they do not
+appear at all. Dropping that flag to get a search tool would re-enable extension discovery, which loads
+`.pi/extensions/` from whatever repository the pod clones; a search feature is not worth handing an attacker
+a script that runs inside the pod. This wrapper needs no change to how pi starts, works on any pi version, and
+is tested the same way `mc-rcon` and the shims are: as a real process.
+
+Usage:
+  mc-search <query words>       search the configured instance, print up to 8 titled results
+  mc-search                      (no query) refuses; there is nothing to look up
+
+Exit codes:
+  0   the lookup ran; results on stdout (an empty result list is a successful, honest answer)
+  1   refused: not configured, empty query, or a query over the cap
+  2   the lookup failed: endpoint unreachable, HTTP error, timeout, or a response that was not JSON
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+# `realpath`, not `abspath`: in the image this is a symlink in /usr/local/bin, and a wrapper that locates its
+# own modules by the link's directory imports nothing. Same bootstrap as mc-rcon.
+HERE = os.path.dirname(os.path.realpath(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(HERE))                # the library root, where config_table.py lives
+
+import config_table as cfg  # noqa: E402
+
+# Bounds, not style choices. The query is capped because it ends up in a URL and in the model's context; the
+# result count and snippet length because eight snippets of three hundred characters is already more than a
+# chat answer can use. The lookup timeout is not here: it is MCBOT_SEARXNG_TIMEOUT in the configuration table,
+# so that a deployment which needs to tune it does so where every other knob is declared.
+QUERY_MAX_CHARS = 500
+RESULTS_MAX = 8
+SNIPPET_MAX_CHARS = 300
+BODY_MAX_BYTES = 2 * 1024 * 1024
+
+REFUSED = 1
+FAILED = 2
+
+
+def die(message: str, code: int) -> None:
+    """One honest line to stderr and out. The agent reads this and tells the user what happened."""
+    print(f"mc-search: {message}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def settings() -> tuple[str, float]:
+    """Where the instance is and how long a lookup may take, from the deployment.
+
+    There is no default host to fall back to: a deployment that has not named an instance has no web search,
+    and this says so instead of guessing at a destination. The scheme and credentials checks are here rather
+    than left to urllib because both failure modes are silent otherwise: `file:///etc/passwd` "succeeds" as a
+    URL, and credentials in a URL end up in process listings and error messages.
+    """
+    raw = (cfg.value_of("MCBOT_SEARXNG_URL") or "").strip()
+    if not raw:
+        die("MCBOT_SEARXNG_URL is not set, so this deployment has no web search instance "
+            "(see docs/configuration.md)", REFUSED)
+    parts = urllib.parse.urlsplit(raw)
+    if parts.scheme not in ("http", "https"):
+        die(f"MCBOT_SEARXNG_URL must be an http(s) URL, got scheme {parts.scheme!r}", REFUSED)
+    if parts.username or parts.password:
+        die("MCBOT_SEARXNG_URL must not carry credentials", REFUSED)
+    if not parts.netloc:
+        die("MCBOT_SEARXNG_URL has no host", REFUSED)
+    try:
+        timeout = float(cfg.value_of("MCBOT_SEARXNG_TIMEOUT"))
+    except (TypeError, ValueError) as exc:
+        # Not re-read for the message: parsing the bad value twice would raise the same error inside the
+        # refusal, and a traceback is not a refusal.
+        die(f"MCBOT_SEARXNG_TIMEOUT is not a number of seconds ({exc})", REFUSED)
+    if timeout <= 0:
+        die(f"MCBOT_SEARXNG_TIMEOUT must be positive, got {timeout!r}", REFUSED)
+    return raw.rstrip("/"), timeout
+
+
+def fetch_results(query: str, base_url: str, timeout: float) -> list[dict]:
+    """One GET against the instance's JSON API. Raises SearchError with a one-line reason."""
+    url = base_url + "/search?" + urllib.parse.urlencode({"q": query, "format": "json"})
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            # Name the tool rather than urllib's default: an instance operator reading access logs should be
+            # able to tell mcbot's lookups from somebody's scraper.
+            "User-Agent": "mcbot-mc-search/1.0",
+        },
+    )
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read(BODY_MAX_BYTES + 1)
+            status = getattr(response, "status", None) or 200
+    except urllib.error.HTTPError as exc:
+        # HTTPError is a response, not just a failure: the instance answered, and its status is the useful part.
+        raise SearchError(f"the search endpoint answered HTTP {exc.code}") from exc
+    except urllib.error.URLError as exc:
+        reason = getattr(exc.reason, "strerror", None) or str(exc.reason)
+        raise SearchError(f"the search endpoint could not be reached ({reason})") from exc
+    except TimeoutError as exc:
+        raise SearchError(f"the search endpoint did not answer within {timeout:g}s") from exc
+    except OSError as exc:
+        raise SearchError(f"the search endpoint could not be reached ({exc})") from exc
+    finally:
+        print(f"mc-search: lookup took {time.monotonic() - started:.1f}s", file=sys.stderr)
+
+    if len(body) > BODY_MAX_BYTES:
+        raise SearchError("the search endpoint returned an implausibly large response")
+    if status >= 400:
+        raise SearchError(f"the search endpoint answered HTTP {status}")
+    try:
+        payload = json.loads(body.decode("utf-8", errors="replace"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SearchError("the search endpoint did not return JSON; "
+                          "is format=json enabled on it?") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+        raise SearchError("the search endpoint returned a response without a results list")
+    return [item for item in payload["results"] if isinstance(item, dict)][:RESULTS_MAX]
+
+
+class SearchError(Exception):
+    """A lookup failed in a way the user should hear about, in one line."""
+
+
+def usable_url(raw: object) -> str:
+    """A result link, or "" when there is not one to give.
+
+    A URL with no host points nowhere. Some engines come back through the instance's redirect proxy, and those
+    render as `http:///go/...` - a scheme with nothing to connect to - when the instance's settings do not name
+    a public base URL. Resolving them against the configured host was measured to answer 404, so a link is
+    printed only when it has somewhere to point. The title and snippet still carry the result; a dead link
+    would send the model, and whoever reads the answer, to a page that does not exist.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    return text if urllib.parse.urlsplit(text).netloc else ""
+
+
+def format_results(query: str, results: list[dict]) -> str:
+    """Plain text the model can read aloud: numbered, titled, linked, snippeted."""
+    if not results:
+        return f'The search returned no results for "{query}".'
+    lines = [f"{len(results)} search result(s) for \"{query}\":", ""]
+    for index, item in enumerate(results, start=1):
+        title = str(item.get("title") or "(untitled)").strip() or "(untitled)"
+        url = usable_url(item.get("url"))
+        snippet = " ".join(str(item.get("content") or "").split())
+        if len(snippet) > SNIPPET_MAX_CHARS:
+            snippet = snippet[:SNIPPET_MAX_CHARS].rstrip() + "..."
+        block = [f"{index}. {title}"]
+        if url:
+            block.append(f"   {url}")
+        if snippet:
+            block.append(f"   {snippet}")
+        lines.append("\n".join(block))
+    return "\n".join(lines)
+
+
+def main() -> int:
+    query = " ".join(sys.argv[1:]).strip()
+    if not query:
+        die("no query given: mc-search <query words>", REFUSED)
+    if len(query) > QUERY_MAX_CHARS:
+        die(f"the query is {len(query)} characters, over the {QUERY_MAX_CHARS} cap; "
+            "ask something narrower", REFUSED)
+    base_url, timeout = settings()
+    try:
+        results = fetch_results(query, base_url, timeout)
+    except SearchError as exc:
+        die(f"web search failed: {exc}", FAILED)
+    except Exception as exc:  # noqa: BLE001 - a wrapper that dies on one odd response is useless for debugging
+        print(f"mc-search: unexpected error: {exc!r}", file=sys.stderr)
+        die("web search failed: unexpected error in mc-search", FAILED)
+    print(format_results(query, results))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

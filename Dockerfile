@@ -62,7 +62,7 @@ COPY deploy/ /opt/mcbot/deploy/
 COPY workspace/ /opt/mcbot/workspace/
 COPY bin/ /opt/mcbot/bin/
 RUN chmod 0755 /opt/mcbot/entrypoint.sh /opt/mcbot/bin/git-shim /opt/mcbot/bin/kubectl-shim \
-    /opt/mcbot/bin/mc-rcon /opt/mcbot/bin/gate.py /opt/mcbot/test-git-shim.sh \
+    /opt/mcbot/bin/mc-rcon /opt/mcbot/bin/mc-search /opt/mcbot/bin/gate.py /opt/mcbot/test-git-shim.sh \
     /opt/mcbot/test-sandbox-adversarial.sh /opt/mcbot/test-image-smoke.py /opt/mcbot/test-gate.py
 
 # Build this object with the real discord.py, not a stub. `import bot` is not enough: the names inside a
@@ -80,11 +80,14 @@ ENV MCBOT_GIT_REAL=/usr/bin/git
 # change to a cluster or to a running server. `kubectl` resolves to the wrapper, which refuses a write unless
 # the turn record says a button was pressed; `mc-rcon` is the only sanctioned way to reach the server's RCON
 # and it refuses on the same record. Both resolve through /usr/local/bin, which precedes /usr/bin in PATH,
-# and both are checked *here* rather than at first use.
+# and both are checked *here* rather than at first use. `mc-search` joins them as the one route out to the
+# public web: nothing in the image names a destination it could fall back to, so on a deployment that has not
+# set MCBOT_SEARXNG_URL it refuses by name instead of guessing.
 ENV MCBOT_KUBECTL_REAL=/usr/bin/kubectl
 RUN ln -sf /opt/mcbot/bin/kubectl-shim /usr/local/bin/kubectl \
     && ln -sf /opt/mcbot/bin/mc-rcon /usr/local/bin/mc-rcon \
-    && kubectl --help >/dev/null && mc-rcon --help >/dev/null
+    && ln -sf /opt/mcbot/bin/mc-search /usr/local/bin/mc-search \
+    && kubectl --help >/dev/null && mc-rcon --help >/dev/null && test -x /usr/local/bin/mc-search
 
 # The configuration contract, asserted in the artifact: every variable declared once, no default that belongs to
 # somebody else's deployment, the rendered documentation agreeing with the table, and each knob demonstrably

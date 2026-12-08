@@ -76,6 +76,27 @@ The game port is published because players need it. RCON is not.
   the old and new RCON ports. Both should refuse, while the game port still answers. That measurement is the
   only thing distinguishing "internal" from "in a Service I never look at".
 
+## Web search: turning it on, and why it is a wrapper
+
+`mc-search` is the pod's only route to the public web. It queries one SearXNG instance named by
+`MCBOT_SEARXNG_URL`; unset, it refuses with that variable's name and mcbot answers lookups from memory or says
+it cannot look them up. To enable: set the variable in the deployment's ConfigMap (optionally
+`MCBOT_SEARXNG_TIMEOUT`, default 15s), roll out, then verify from inside the pod:
+
+    kubectl exec -n <namespace> <mcbot-pod> -- mc-search "paper plugin 1.21"
+
+Exit 0 with numbered results means the path works end to end; exit 1 is a configuration refusal and the message
+names what is wrong; exit 2 is the instance itself failing - status, timeout, or a response that was not JSON,
+which usually means SearXNG's settings do not allow `format=json`.
+
+This is a PATH wrapper and not pi's MCP integration because of what was measured on the pi build this image
+ships (1.5.2): it connects `mcp.json` servers but surfaces them as *codemode* servers - "invoked from within
+bash via codemode scripts, not directly callable" - and under the `--no-extensions` flag mcbot always runs
+with, they do not appear at all. Dropping that flag to get a declared tool would re-enable extension discovery,
+which loads `.pi/extensions/` from whatever repository the pod clones; a search feature is not worth handing
+somebody a script that runs inside the pod. The wrapper needs no change to how pi starts, works on any pi
+version, and is asserted by `test-search.py` against a stub instance.
+
 ## The CI lane, and what it needs from you
 
 `.woodpecker/build.yaml` is the whole path from a push to a rollout: `test-policy` runs the stdlib suites on the

@@ -36,6 +36,7 @@ and what the capability switches actually arm).
     bin/git-shim           the `git` on PATH: writes allowed only under MCBOT_ALLOWED_PREFIX, only in an approved turn
     bin/kubectl-shim       the `kubectl` on PATH: reads always, write verbs only in an approved turn
     bin/mc-rcon            the only route to the server console; classifies before it sends anything
+    bin/mc-search          the only route out to the public web: one configured SearXNG instance, or a refusal
     workspace/AGENTS.md    the persona the in-pod agent reads (three tiers, copy-first, the [[CONFIRM]] marker)
     hygiene.py             the private-artefact scan: shapes only, and it proves itself before it reports
     hygiene.private.txt    owner-only and gitignored: the names that must never appear in a public file
@@ -51,6 +52,7 @@ boundary is asserted by running it. Each suite exists because something was once
     python3 test-bot-policy.py      who may make mcbot write, what counts as "just asking", tier classification
     python3 test-rcon.py            RCON framing against a server modelled on measured behaviour
     python3 test-gate.py            gate.py decisions, and the wrappers run as real processes
+    python3 test-search.py          the search wrapper against a stub instance: caps, refusals, honest failures
     test-git-shim.sh                the git wrapper against a scratch repo: what it commits and what it refuses
     python3 test-config.py          startup contract: refuses on a missing variable, clones the URL it was given,
                                     generates Pi's provider file. Imports bot.py, so it needs discord.py

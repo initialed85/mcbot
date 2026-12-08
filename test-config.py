@@ -49,7 +49,7 @@ TMP = Path(tempfile.mkdtemp(prefix="mcbot-config-test-"))
 SOURCES = [
     "bot.py", "pi_rpc.py", "rcon.py", "config_table.py", "render_pi_models.py",
     "hack/check-mcbot-config.py", "bin/gate.py", "bin/git-shim", "bin/kubectl-shim", "bin/mc-rcon",
-    "entrypoint.sh",
+    "bin/mc-search", "entrypoint.sh",
 ]
 
 # What counts as private lives in hygiene.py, so the gate step (which runs it against the clone, where every

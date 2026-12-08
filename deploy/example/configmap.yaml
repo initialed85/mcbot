@@ -60,6 +60,13 @@ data:
   # MCBOT_VISION_URL: "http://<your-vision-endpoint>/v1/chat/completions"
   # MCBOT_VISION_MODEL: "<vision-model-id>"
 
+  # --- web search, optional ---------------------------------------------------------------------------
+  # With MCBOT_SEARXNG_URL unset, `mc-search` refuses and mcbot answers lookups from memory or says it cannot
+  # look them up. Point it at a SearXNG instance whose settings.yml allows the JSON API (the lookup asks for
+  # `format=json`); no default here, because the destination is always somebody's instance.
+  # MCBOT_SEARXNG_URL: "http://<your-searxng-host>:8080/"
+  # MCBOT_SEARXNG_TIMEOUT: "15"
+
   # --- writable footprint ------------------------------------------------------------------------
   # One variable moves the database, the queue, the audit log and the turn record.
   MCBOT_DATA: /data

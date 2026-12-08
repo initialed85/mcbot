@@ -112,6 +112,13 @@ TABLE: list[Entry] = [
     Entry("MCBOT_INGAME_ACTIONS", "bool", "capabilities",
           "changes to the world and the players in it. Off by default and not something a button can turn on",
           default="0"),
+    Entry("MCBOT_SEARXNG_URL", "str", "capabilities",
+          "base URL of the SearXNG instance `mc-search` queries for web lookups. Empty means no web search: "
+          "the wrapper refuses rather than guessing at a destination",
+          default="", host_specific=True),
+    Entry("MCBOT_SEARXNG_TIMEOUT", "float", "capabilities",
+          "seconds before a web lookup gives up; the refusal says which budget was used",
+          default="15"),
     Entry("MCBOT_APPROVER_MODE_NOTE", "str", "capabilities", "", default="", when="see discord group"),
     Entry("MCBOT_TURN_MODE", "path", "capabilities",
           "the turn record the wrappers read before execing anything; reset to read-only at startup",

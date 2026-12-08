@@ -40,6 +40,8 @@ names a host, a path inside somebody's repository, a Discord snowflake or a pers
 | --- | --- | --- | --- | --- |
 | `MCBOT_SERVER_ACTIONS` | bool | `0` | no | out-of-game changes (config, manifests, rollouts). Fail-closed: off unless the deployment says on |
 | `MCBOT_INGAME_ACTIONS` | bool | `0` | no | changes to the world and the players in it. Off by default and not something a button can turn on |
+| `MCBOT_SEARXNG_URL` | str | — | no | base URL of the SearXNG instance `mc-search` queries for web lookups. Empty means no web search: the wrapper refuses rather than guessing at a destination |
+| `MCBOT_SEARXNG_TIMEOUT` | float | `15` | no | seconds before a web lookup gives up; the refusal says which budget was used |
 | `MCBOT_TURN_MODE` | path | `/data/turn.json` | no | the turn record the wrappers read before execing anything; reset to read-only at startup |
 | `MCBOT_AUDIT` | path | `/data/audit/gate.jsonl` | no | append-only record of every gate decision |
 | `MCBOT_KUBECTL_REAL` | path | `/usr/bin/kubectl` | no | the real kubectl the wrapper execs |
