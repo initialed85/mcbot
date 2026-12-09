@@ -123,8 +123,12 @@ reading code at midnight.
   output. Secrets it can *see* include anything in its own environment. If a value must not be known to the
   agent, it must not be in the pod. Discord ids, hostnames and paths are not secrets in this design; tokens and
   passwords are, and they arrive as environment variables from a Secret rather than from a ConfigMap.
-- **The log tail.** The in-game ask path reads the server pod's log through `kubectl logs -f`, which is a read
-  and needs only `pods/log`. What it does *not* need is `pods/exec`, and the example RBAC leaves it out. If you
+- **The log tail.** The in-game ask path reads the server pod's log through the real `kubectl` binary -
+  the `MCBOT_KUBECTL_REAL` env fact, same trust pattern as the RCON client - not through the gate wrapper.
+  The gate exists for the Pi agent's calls, and the tailer is the trusted in-pod program that owns the
+  feature; it must tail forever, and the wrapper's wall-clock ceiling on streaming calls would kill it every
+  N seconds. What the tail *needs* from RBAC is `pods/log`. What it does *not* need is `pods/exec`, and the
+  example RBAC leaves it out. If you
   add it for something else, remember that it is the one verb that lets a command run inside another pod.
 - **Anything outside the two edges.** A bot with a shell can reach the network the pod can reach. NetworkPolicy
   is the layer for that, and this repository does not ship one — it does not know your cluster's addresses.
