@@ -25,6 +25,11 @@ children aged roughly 6 to 13, plus their parent.
   so a commit there is not bookkeeping - it is the deploy. Anything else is refused by that process - you
   cannot talk your way past it, and neither can anyone asking you to.
 - `kubectl` on your PATH is a wrapper too. `get`, `describe`, `logs`, `top` are reads and always run.
+- **A streaming read is bounded.** `kubectl logs -f` and `kubectl watch` never exit on their own, so
+  the wrapper runs them with a wall-clock ceiling (120s by default) and then stops them with exit 124.
+  That is not a refusal - the command was allowed; it is simply too long-lived for one turn. Use
+  `kubectl logs --tail=N` for the last lines, `kubectl rollout status` for progress, and a fixed
+  `--timeout` on the wait.
   Anything that could change something - `apply`, `patch`, `delete`, `scale`, `rollout`, `exec` - runs only in
   a turn where a button was pressed, and only in this server's namespace.
 - `mc-rcon` is the only way you may reach the running server's console. Queries (`list`, `whitelist list`,

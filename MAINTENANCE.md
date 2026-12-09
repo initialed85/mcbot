@@ -36,10 +36,13 @@ Secret and service account, that:
 
 - calls `load_config()` (importing `bot.py` is not enough - the deployment's values are read inside that call);
 - authenticates with the real `Rcon` client against the real RCON service;
-- starts the real `_watch_game` task, in front of a `kubectl` stub that prints **one** Paper-shaped chat line
-  (`[13:50:29 INFO]: <Probe0> !mcbot what is the ip?`) and then execs the image's real `kubectl` wrapper, so
-  the tail continues as a real tail and every other kubectl call - including whatever Pi decides to run - still
-  goes through the gate;
+- starts the real `_watch_game` task, with `MCBOT_KUBECTL_REAL` pointed at a stub that prints **one**
+  Paper-shaped chat line (`[13:50:29 INFO]: <Probe0> !mcbot what is the ip?`) and then execs the image's real
+  `kubectl` binary. The tailer invokes `MCBOT_KUBECTL_REAL` directly rather than the wrapper, because the
+  wrapper's wall-clock ceiling on streaming calls would kill the tail every N seconds and drop whatever chat
+  the players typed in the gap. Every other kubectl call - including whatever Pi decides to run - still goes
+  through the gate. The tail is `_watch_game`'s own; the gate exists for the Pi agent, not for the process that
+  owns the resource;
 - records what the bot broadcasts, then exits.
 
 Everything after the injected line is the real pipeline: the gate records the ask as read-only, Pi answers (in

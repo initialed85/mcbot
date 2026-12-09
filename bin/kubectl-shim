@@ -2,7 +2,7 @@
 """`kubectl`, as mcbot's agent sees it: the same binary, with the write verbs behind a pressed button.
 
 Installed as /usr/local/bin/kubectl, earlier on PATH than the real binary (which stays available as
-$MCBOT_KUBECTL_REAL, by default /usr/local/bin/kubectl-real). Every `kubectl` the Pi agent runs goes through
+$MCBOT_KUBECTL_REAL, by default /usr/bin/kubectl). Every `kubectl` the Pi agent runs goes through
 here, and the decision is made by `gate.decide_kubectl` - which reads the turn record bot.py wrote before the
 ask - rather than by anything the model was told.
 
@@ -15,9 +15,16 @@ What is refused:
     and is not an in-game turn;
   - everything, writes included, when out-of-game actions are switched off (MCBOT_SERVER_ACTIONS=0).
 
-What is never touched here: reads. `get`, `describe`, `logs`, `top`, `diff`, `wait`, and `rollout status` work
-in every turn, because answering "is it up" and "why did it crash" is the reason the bot exists, and a gate
-that makes those hard gets used as a reason to turn the gate off.
+What is never touched here: reads. `get`, `describe`, `logs`, `top`, `diff`, `wait`, `watch`, and
+`rollout status` work in every turn, because answering "is it up" and "why did it crash" is the reason the
+bot exists, and a gate that makes those hard gets used as a reason to turn the gate off.
+
+Streaming reads are bounded, not free. `kubectl logs -f` and `kubectl watch` never exit on their own, and a
+turn that blocks on one wedges the whole ask - the run in flight cannot answer anything until the follow
+ends, and the harness has no way to break it. A streaming call is therefore run with a wall-clock ceiling
+($MCBOT_KUBECTL_STREAM_LIMIT_SECS, default 120), then stopped with exit code 124 and a message naming what
+to do instead. 124 is distinct from the gate's 77 and from every code kubectl itself returns. Non-streaming
+calls keep the old execv path, so stdin, stdout, stderr, signals and the exit code stay kubectl's as before.
 
 The escape hatch is a human one, on purpose: `kubectl-real` is the unwrapped binary and it is right there for
 anybody with a shell in the pod. Nothing in this file is a secret the model has to be kept away from; it is a
@@ -27,6 +34,8 @@ default the model does not get to waive.
 from __future__ import annotations
 
 import os
+import signal
+import subprocess
 import sys
 
 # See git-shim: the image reaches these by symlink, so the real file's directory is the one to search.
@@ -38,6 +47,77 @@ REAL = os.environ.get("MCBOT_KUBECTL_REAL", "").strip() or "/usr/bin/kubectl"
 # A distinct exit code, so `kubectl` failing because mcbot said no is never mistaken for the API server
 # saying no. 77 is EX_NOPERM on the systems that have such a thing.
 REFUSED = 77
+# A streaming call that outlives the ceiling exits 124. Distinct from 77 so "the gate said no" never reads
+# as "the command was stopped", and distinct from kubectl's own codes.
+STOPPED = 124
+DEFAULT_STREAM_LIMIT = 120.0
+
+
+def _streaming(argv: list[str]) -> bool:
+    """True if this invocation never exits on its own. Only the two kubectl behaviours that do."""
+    words = [a for a in argv if not a.startswith("-")]
+    if not words:
+        return False
+    verb = words[0].lower()
+    if verb == "watch":
+        return True
+    return verb == "logs" and any(a in ("-f", "--follow") for a in argv)
+
+
+def _stream_limit() -> float:
+    raw = os.environ.get("MCBOT_KUBECTL_STREAM_LIMIT_SECS", "").strip()
+    try:
+        limit = float(raw) if raw else DEFAULT_STREAM_LIMIT
+    except ValueError:
+        limit = DEFAULT_STREAM_LIMIT
+    return max(limit, 0.0)
+
+
+def _run_bounded(argv: list[str]) -> int:
+    limit = _stream_limit()
+
+    def _kill_child(proc: subprocess.Popen) -> None:
+        # Signal the whole process group, not just kubectl: a child kubectl may itself spawn anything.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001 - the kill path must not raise
+                pass
+
+    def _forward_and_die(signum, frame):  # noqa: ANN001 - signature is dictated by signal.signal
+        # The model or the harness can kill the shim at any time. A streaming child that outlives the
+        # wrapper would stream forever with nobody reading it, so the dying shim must take it with it.
+        if proc is not None:
+            _kill_child(proc)
+        os._exit(128 + signum)
+
+    proc = None
+    signal.signal(signal.SIGTERM, _forward_and_die)
+    signal.signal(signal.SIGINT, _forward_and_die)
+    proc = subprocess.Popen(
+        [REAL] + argv,
+        stdin=None, stdout=sys.stdout, stderr=sys.stderr,
+        # Its own process group, so a ceiling kill gets kubectl and everything it spawned. The shim
+        # shares the caller's group, so a ceiling or a parent kill must reach this child through it.
+        start_new_session=True)
+    try:
+        rc = proc.wait(timeout=limit)
+    except subprocess.TimeoutExpired:
+        _kill_child(proc)
+        try:
+            proc.wait(timeout=10)
+        except Exception:  # noqa: BLE001 - a child that will not reap is not our problem to retry
+            pass
+        print(f"mcbot gate: `kubectl {' '.join(argv)}` is a streaming call and never exits on its own.",
+              file=sys.stderr)
+        print(f"It ran for {limit:g}s and is now stopped (exit {STOPPED}).", file=sys.stderr)
+        print("This is not a refusal; the command was allowed. Use `kubectl logs --tail=N` for the last", file=sys.stderr)
+        print("lines, `kubectl rollout status` or `kubectl get pod <name> -o wide` for state, or ask before", file=sys.stderr)
+        print("watching a resource to completion instead.", file=sys.stderr)
+        return STOPPED
+    return proc.returncode if proc.returncode is not None else 0
 
 
 def main(argv: list[str]) -> int:
@@ -52,6 +132,8 @@ def main(argv: list[str]) -> int:
         # kubectl to run instead is how a wrapper outlives its own configuration.
         print(f"mcbot gate: {REAL} is missing, so this wrapper has nothing to run. Refusing.", file=sys.stderr)
         return 2
+    if _streaming(argv):
+        return _run_bounded(argv)
     # execv, not subprocess: stdin, stdout, stderr, signals and the exit code all belong to kubectl, and a
     # wrapper that re-implements them becomes the thing that breaks `kubectl logs -f`.
     os.execv(REAL, [REAL] + argv)

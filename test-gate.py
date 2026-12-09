@@ -101,7 +101,8 @@ GAME = mode(readonly=True, surface="game")
 for argv in (["get", "pods", "-n", "minecraft"], ["-n", "minecraft", "get", "statefulset", "server"],
              ["describe", "pod", "mc-0"], ["logs", "mc-0", "--tail=50"], ["top", "pods"],
              ["diff", "-f", "x.yaml"], ["wait", "--for=condition=ready", "pod/mc-0"],
-             ["rollout", "status", "statefulset/server"], ["version", "--client"]):
+             ["rollout", "status", "statefulset/server"], ["version", "--client"],
+             ["watch", "pod", "mc-0"], ["logs", "mc-0", "--tail=10", "-f"]):
     for label, m in (("unpressed discord", DISCORD_UNPRESSED), ("approved discord", DISCORD_APPROVED),
                      ("in-game", GAME)):
         check(gate.decide_kubectl(argv, mode=m)[0], f"{label}: `kubectl {' '.join(argv)}` is a read")
@@ -260,6 +261,34 @@ proc = subprocess.run([str(BIN / "kubectl-shim"), "logs", "mc-0", "--tail=5"], e
 check(proc.returncode == 0 and "ran" in proc.stdout, "kubectl-shim passes reads through in any turn")
 audit_lines = (TMP / "audit" / "gate.jsonl").read_text().splitlines()
 check(len(audit_lines) == 3, f"every call, refused or allowed, was audited ({len(audit_lines)} lines)")
+
+print("\nthe wrapper as a process: a streaming call is bounded, not free")
+import time as _time
+stream_stub = TMP / "stream-stub"
+stream_stub.write_text("#!/bin/sh\nwhile true; do echo line; sleep 0.1; done\n")
+stream_stub.chmod(0o755)
+stream_env = dict(env)
+stream_env["MCBOT_KUBECTL_REAL"] = str(stream_stub)
+stream_env["MCBOT_KUBECTL_STREAM_LIMIT_SECS"] = "1"
+stream_start = _time.time()
+proc = subprocess.run([str(BIN / "kubectl-shim"), "logs", "mc-0", "--tail=0", "-f"],
+                      env=stream_env, capture_output=True, text=True, timeout=15)
+stream_elapsed = _time.time() - stream_start
+check(proc.returncode == 124,
+      f"a streaming call is stopped with exit 124 once the ceiling passes (got {proc.returncode})")
+check(stream_elapsed < 15, f"a bounded streaming call returns instead of hanging ({stream_elapsed:.1f}s)")
+check("line" in proc.stdout, "partial output streamed through before the ceiling was reached")
+check("streaming" in proc.stderr and "124" in proc.stderr,
+      f"the stop says what happened and what to do instead: {proc.stderr.strip()[:160]}")
+check("not a refusal" in proc.stderr,
+      "the stop is not mistaken for a refusal: the message says the command was allowed")
+proc = subprocess.run([str(BIN / "kubectl-shim"), "watch", "pod", "mc-0"],
+                      env=stream_env, capture_output=True, text=True, timeout=15)
+check(proc.returncode == 124, f"`watch` is treated as streaming too (got {proc.returncode})")
+proc = subprocess.run([str(BIN / "kubectl-shim"), "logs", "mc-0", "--tail=5"],
+                      env=env, capture_output=True, text=True, timeout=15)
+check(proc.returncode == 0 and "ran" in proc.stdout,
+      "a non-streaming call is unaffected by the ceiling (it exits on its own)")
 
 print("\nmc-rcon: usage, and a refused write never reaches the socket")
 proc = subprocess.run([str(BIN / "mc-rcon"), "--help"], env=env, capture_output=True, text=True)

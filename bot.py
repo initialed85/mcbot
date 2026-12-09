@@ -42,6 +42,18 @@ from aiohttp import web
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin"))
 from gate import capabilities, ingame_actions_on, plugin_allowlist, server_actions_on  # noqa: E402
 
+# The chat tailer below invokes kubectl directly rather than through bin/kubectl-shim. The shim exists to
+# gate the Pi agent's calls; this process is the trusted in-pod program that owns the in-game feature, and
+# it reaches RCON directly for the same reason. Two things in particular are the bot's own: the turn record
+# the gate reads has no meaning for a process that is not an ask, and the wall-clock ceiling the wrapper
+# applies to streaming calls would kill the tailer every N seconds, dropping whatever chat the players
+# typed in the gap between kill and re-attach. The real binary is not something the model needs to be kept
+# away from - it is right on the image for a human with a shell - so the default shebang does not change.
+# Read per call, not at import: the deployment injects this value after the module loads, and a constant
+# frozen here would be a constant that silently outlives the configuration it was read from.
+def kubectl_real() -> str:
+    return os.environ.get("MCBOT_KUBECTL_REAL", "").strip() or "/usr/bin/kubectl"
+
 from pi_rpc import PiError, PiReply, PiRpc
 
 # `config_table` is where every default and the required-variable set live. Putting them in one file rather than
@@ -1535,7 +1547,7 @@ class McBot(discord.Client):
             proc: Optional[asyncio.subprocess.Process] = None
             try:
                 proc = await asyncio.create_subprocess_exec(
-                    "kubectl", "logs", Config.ingame_pod, "-n", Config.ingame_namespace,
+                    kubectl_real(), "logs", Config.ingame_pod, "-n", Config.ingame_namespace,
                     "-c", Config.ingame_container, "--tail=0", "-f",
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
                 self.game_tailing = True

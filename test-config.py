@@ -478,7 +478,8 @@ def injected_kubectl_target() -> None:
     section("MCBOT_INGAME_NAMESPACE / _POD / _CONTAINER are the argv kubectl gets")
     os.environ.clear()
     os.environ.update(full_env(MCBOT_INGAME_NAMESPACE="arena", MCBOT_INGAME_POD="paper-7",
-                               MCBOT_INGAME_CONTAINER="main"))
+                               MCBOT_INGAME_CONTAINER="main",
+                               MCBOT_KUBECTL_REAL="/injected/real-kubectl"))
     import bot
     bot.load_config()
 
@@ -505,7 +506,12 @@ def injected_kubectl_target() -> None:
     check(bool(captured), "the log watcher built a kubectl command", str(captured))
     if captured:
         argv = captured[0]
-        check(argv[:2] == ["kubectl", "logs"], "it is a log read, not a write", " ".join(argv))
+        # The binary is read out of MCBOT_KUBECTL_REAL rather than a hardcoded name, and it is the real
+        # binary rather than the wrapper - the wrapper's streaming ceiling would kill the tail every
+        # N seconds and drop the chat emitted in the gap.
+        check(argv[0] == "/injected/real-kubectl",
+              "the binary came from MCBOT_KUBECTL_REAL, not from a hardcoded name", " ".join(argv))
+        check(argv[1] == "logs", "it is a log read, not a write", " ".join(argv))
         check("paper-7" in argv, "the injected pod is in the argv", " ".join(argv))
         check("arena" in argv and "-n" in argv, "the injected namespace is in the argv", " ".join(argv))
         check("main" in argv and "-c" in argv, "the injected container is in the argv", " ".join(argv))
@@ -514,7 +520,7 @@ def injected_kubectl_target() -> None:
         # Stronger than remembering which old defaults to look for: every name in the command must be one the
         # deployment injected. A hardcoded pod, namespace or container that nobody thought to name would slip past
         # a check written as "does it contain the one I remember".
-        injected = {"kubectl", "logs", "paper-7", "arena", "main"}
+        injected = {os.environ["MCBOT_KUBECTL_REAL"], "logs", "paper-7", "arena", "main"}
         stray = [a for a in argv if not a.startswith("-") and a not in injected]
         check(not stray, "every name in the kubectl command came from configuration, not from a default",
               " ".join(stray))

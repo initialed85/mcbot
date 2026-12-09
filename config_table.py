@@ -125,8 +125,13 @@ TABLE: list[Entry] = [
           default="/data/turn.json"),
     Entry("MCBOT_AUDIT", "path", "capabilities", "append-only record of every gate decision",
           default="/data/audit/gate.jsonl"),
-    Entry("MCBOT_KUBECTL_REAL", "path", "capabilities", "the real kubectl the wrapper execs",
+    Entry("MCBOT_KUBECTL_REAL", "path", "capabilities",
+          "the real kubectl the wrapper execs, and the binary bot.py's own chat tailer invokes",
           default="/usr/bin/kubectl"),
+    Entry("MCBOT_KUBECTL_STREAM_LIMIT_SECS", "float", "capabilities",
+          "wall-clock ceiling, in seconds, on the streaming kubectl calls the wrapper allows; a streaming call "
+          "that outlives it is killed and reported (exit 124)",
+          default="120"),
 
     # --- in-game: the chat watcher and the RCON client it answers with -------------------------------
     Entry("MCBOT_INGAME", "bool", "in-game", "turn the in-game ask path on at all", default="1"),

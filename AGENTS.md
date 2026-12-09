@@ -34,7 +34,7 @@ and what the capability switches actually arm).
     entrypoint.sh          clones MCBOT_REPO_URL, generates config, execs bot.py
     bin/gate.py            the decision: read vs write vs action vs operation, and what a plugin jar needs
     bin/git-shim           the `git` on PATH: writes allowed only under MCBOT_ALLOWED_PREFIX, only in an approved turn
-    bin/kubectl-shim       the `kubectl` on PATH: reads always, write verbs only in an approved turn
+    bin/kubectl-shim       the `kubectl` on PATH: reads always, streaming reads bounded (exit 124), write verbs only in an approved turn
     bin/mc-rcon            the only route to the server console; classifies before it sends anything
     bin/mc-search          the only route out to the public web: one configured SearXNG instance, or a refusal
     workspace/AGENTS.md    the persona the in-pod agent reads (three tiers, copy-first, the [[CONFIRM]] marker)

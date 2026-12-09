@@ -44,7 +44,8 @@ names a host, a path inside somebody's repository, a Discord snowflake or a pers
 | `MCBOT_SEARXNG_TIMEOUT` | float | `15` | no | seconds before a web lookup gives up; the refusal says which budget was used |
 | `MCBOT_TURN_MODE` | path | `/data/turn.json` | no | the turn record the wrappers read before execing anything; reset to read-only at startup |
 | `MCBOT_AUDIT` | path | `/data/audit/gate.jsonl` | no | append-only record of every gate decision |
-| `MCBOT_KUBECTL_REAL` | path | `/usr/bin/kubectl` | no | the real kubectl the wrapper execs |
+| `MCBOT_KUBECTL_REAL` | path | `/usr/bin/kubectl` | no | the real kubectl the wrapper execs, and the binary bot.py's own chat tailer invokes |
+| `MCBOT_KUBECTL_STREAM_LIMIT_SECS` | float | `120` | no | wall-clock ceiling, in seconds, on the streaming kubectl calls the wrapper allows; a streaming call that outlives it is killed and reported (exit 124) |
 ## in-game
 
 | variable | kind | default | required | what it is for |

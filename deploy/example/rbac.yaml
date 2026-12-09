@@ -47,9 +47,12 @@ metadata:
   name: mcbot
   namespace: mcbot
 rules:
+  # get/list/watch on pods: `kubectl wait --for=condition=Ready` and `rollout status` watch the pod status
+  # field internally - drop `watch` and those fail with "cannot watch pods" even though the gate permits
+  # the verb. Only pods get `delete`.
   - apiGroups: [""]
     resources: ["pods", "pods/log", "services", "persistentvolumeclaims", "configmaps"]
-    verbs: ["get", "list"]
+    verbs: ["get", "list", "watch"]
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["delete"]

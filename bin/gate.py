@@ -36,8 +36,11 @@ import config_table as cfg  # noqa: E402
 
 # A read-only turn may still run these. `wait` and `diff` are reads whatever a reader expects of them, and
 # `logs` is how the bot tails the server console at all.
+# `wait` is the live one in every kubectl we ship: it watches internally, and the internal watch is the
+# RBAC `watch` verb, not anything in this list - which is why `watch` is here as insurance against a
+# kubectl that still had a top-level one, not because anything in this repository calls it.
 KUBECTL_READ = {
-    "get", "describe", "logs", "top", "explain", "version", "diff", "wait", "api-resources",
+    "get", "describe", "logs", "top", "explain", "version", "diff", "wait", "watch", "api-resources",
     "api-versions", "options", "completion", "help", "auth",
 }
 # A read-only turn may not run these, and the reason is written next to each one because the list is the
