@@ -1,0 +1,41 @@
+%%{init: {"theme": "base", "themeVariables": {"background": "#ffffff", "fontSize": "15px", "primaryColor": "#e8f0fe", "primaryBorderColor": "#4a5a7a", "lineColor": "#5f6b7a", "fontFamily": "system-ui"}}}%%
+flowchart TB
+    fam(["family on Discord"]) --> bot
+    players(["players in-game"]) -.-> tailer
+
+    subgraph pod["mcbot pod"]
+        direction TB
+        entry["entrypoint.sh<br/>clone repo · render provider file"] --> bot
+        bot["bot.py<br/>Discord client · /healthz<br/>confirmation buttons = pressed approval"]
+        turn[("turn.json<br/>approved? readonly? caps?")]
+        gate["bin/gate.py<br/>read · write · action · op<br/>writes require a pressed button"]
+        pi["Pi process — LLM agent<br/>one per conversation (pi_rpc.py)"]
+        wrappers["PATH wrappers<br/>kubectl-shim · git-shim<br/>mc-rcon · mc-search"]
+        tailer["in-game chat tailer — trusted<br/>kubectl logs -f, real binary<br/>the gate does not apply to it"]
+
+        bot --> turn
+        bot --> pi
+        pi --> wrappers
+        gate -.-> wrappers
+    end
+
+    subgraph cluster["kubernetes"]
+        api["API server · mcbot ServiceAccount RBAC<br/>watch pods · delete pods (own ns only)"]
+        server0["server-0 · Paper 273<br/>heap 10G / limit 12Gi"]
+    end
+
+    rcon(("RCON :25576"))
+    searxng["SearXNG"]
+    repo[("manifests repo — GitOps<br/>newTag commit → Argo redeploys mcbot")]
+    lb["Longhorn backup-daily<br/>18:00 UTC · retain 7"]
+    nas[("NAS")]
+
+    wrappers -->|"kubectl"| api
+    wrappers --> searxng
+    wrappers -->|"git"| repo
+    bot -->|"answers"| rcon
+    wrappers -.-> rcon
+    rcon -->|"console"| server0
+    tailer -->|"logs"| server0
+    server0 -.-> lb
+    lb --> nas
